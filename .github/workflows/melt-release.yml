@@ -1,0 +1,58 @@
+# Build Mainsail and publish mainsail.zip as a GitHub release.
+# Moonraker on Melt-3D printers updates from these releases.
+#
+# Release: set "version" in package.json on branch melt, then push tag vX.Y.Z.
+# Actions are pinned to commit SHAs. Only GitHub-owned actions are used.
+
+name: Melt release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Check tag matches package.json
+        run: |
+          pkg="v$(node -p "require('./package.json').version")"
+          if [ "$pkg" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $pkg"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Check release_info.json
+        run: |
+          info="$(unzip -p dist/mainsail.zip release_info.json)"
+          echo "$info"
+          echo "$info" | grep -q '"project_owner":"Melt-3D"'
+          echo "$info" | grep -q "\"version\":\"$GITHUB_REF_NAME\""
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/mainsail.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Melt-3D build of Mainsail $GITHUB_REF_NAME."
